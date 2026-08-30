@@ -10,24 +10,33 @@ pipeline {
 
     stages {
         stage('a. Instalación de dependencias') {
+            agent {
+                docker { image 'node:20' }
+            }
             steps {
                 sh 'npm ci'
             }
         }
 
         stage('b. Ejecución de pruebas') {
+            agent {
+                docker { image 'node:20' }
+            }
             steps {
                 sh 'npm test'
             }
         }
 
         stage('c. Cobertura SonarQube & Quality Gate') {
+            agent {
+                docker { image 'node:20' }
+            }
             steps {
                 sh 'npm run test:cov'
                 withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
                     sh '''
-                      npx sonarqube-scanner@3.0.1 \
-                        -Dsonar.host.url=http://172.17.0.1:8082 \
+                      npx sonarqube-scanner \
+                        -Dsonar.host.url=http://host.docker.internal:8082 \
                         -Dsonar.token=${SONAR_TOKEN} \
                         -Dsonar.projectKey=curso-devops-lab3 \
                         -Dsonar.sources=src \
@@ -41,6 +50,9 @@ pipeline {
         }
 
         stage('d. Build de la aplicación') {
+            agent {
+                docker { image 'node:20' }
+            }
             steps {
                 sh 'npm run build'
             }
@@ -85,7 +97,6 @@ pipeline {
                 }
             }
         }
-
         stage('h. Actualización Kubernetes Local') {
             steps {
                 sh """
@@ -103,7 +114,6 @@ pipeline {
             }
         }
     }
-
     post {
         always {
             sh 'docker logout || true'
