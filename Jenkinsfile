@@ -5,6 +5,7 @@ pipeline {
         SEMANTIC_VER = '1.0.0'
         DOCKERHUB_IMAGE = "squinterosderecho/${APP_NAME}"
         GITHUB_IMAGE = "ghcr.io/squinteros/${APP_NAME}"
+        SONAR_HOST = 'http://localhost:9000'
     }
     stages {
         stage('Instalación de dependencias') {
@@ -14,12 +15,22 @@ pipeline {
         }
         stage('Ejecución de pruebas') {
             steps {
-                sh 'npm test -- --passWithNoTests'
+                // Genera el reporte de cobertura en coverage/lcov.info para SonarQube
+                sh 'npm test -- --coverage --passWithNoTests'
             }
         }
         stage('Envío de cobertura a SonarQube') {
             steps {
-                echo 'Enviando cobertura a SonarQube...'
+                sh '''
+                npx sonar-scanner \
+                    -Dsonar.projectKey=curso-devops-lab3 \
+                    -Dsonar.sources=src \
+                    -Dsonar.tests=src \
+                    -Dsonar.test.inclusions=**/*.spec.ts \
+                    -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info \
+                    -Dsonar.host.url=http://localhost:9000 \
+                    -Dsonar.login=sqa_f18bb85b0d66a0f37feae63683962f8dafe0bcc4
+                '''
             }
         }
         stage('Validación de puerta de calidad') {
