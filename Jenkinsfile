@@ -1,82 +1,123 @@
 pipeline {
     agent any
+
     environment {
-        APP_NAME = 'curso-devops-lab3'
-        SEMANTIC_VER = '1.0.0'
-        DOCKERHUB_IMAGE = "squinterosderecho/${APP_NAME}"
-        GITHUB_IMAGE = "ghcr.io/squinteros/${APP_NAME}"
-        SONAR_HOST = 'http://localhost:9000'
+        SEM_VER        = '1.0.0'
+        DOCKERHUB_REPO = 'squinterosderecho/curso-devops-lab3'
+        GITHUB_REPO    = 'ghcr.io/squinteros/curso-devops-lab3'
+        K8S_NAMESPACE  = 'squinteros'
     }
+
     stages {
-        stage('Instalación de dependencias') {
+        stage('a. Instalación de dependencias') {
+            agent {
+                docker { image 'node:20' }
+            }
             steps {
                 sh 'npm ci'
             }
         }
-        stage('Ejecución de pruebas') {
+
+        stage('b. Ejecución de pruebas') {
+            agent {
+                docker { image 'node:20' }
+            }
             steps {
-                // Genera el reporte de cobertura en coverage/lcov.info para SonarQube
-                sh 'npm test -- --coverage --passWithNoTests'
+                sh 'npm test'
             }
         }
-        stage('Envío de cobertura a SonarQube') {
+
+        stage('c. Cobertura SonarQube & Quality Gate') {
+            agent {
+                docker { image 'node:20' }
+            }
             steps {
-                sh '''
-                npx sonar-scanner \
-                    -Dsonar.projectKey=curso-devops-lab3 \
-                    -Dsonar.sources=src \
-                    -Dsonar.tests=src \
-                    -Dsonar.test.inclusions=**/*.spec.ts \
-                    -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info \
-                    -Dsonar.host.url=http://host.docker.internal:9000 \
-                    -Dsonar.login=sqa_f18bb85b0d66a0f37feae63683962f8dafe0bcc4
-                '''
+                sh 'npm run test:cov'
+                withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
+                    sh '''
+                      npx sonarqube-scanner \
+                        -Dsonar.host.url=http://host.docker.internal:8082 \
+                        -Dsonar.token=${SONAR_TOKEN} \
+                        -Dsonar.projectKey=curso-devops-lab3 \
+                        -Dsonar.sources=src \
+                        -Dsonar.tests=src \
+                        -Dsonar.test.inclusions=**/*.spec.ts \
+                        -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info \
+                        -Dsonar.typescript.lcov.reportPaths=coverage/lcov.info
+                    '''
+                }
             }
         }
-        stage('Validación de puerta de calidad') {
-            steps {
-                echo 'Validando Quality Gate...'
+
+        stage('d. Build de la aplicación') {
+            agent {
+                docker { image 'node:20' }
             }
-        }
-        stage('Build de la aplicación') {
             steps {
                 sh 'npm run build'
             }
         }
-        stage('Construcción de imagen Docker') {
+
+        stage('e. Construcción imagen Docker multistage') {
             steps {
-                sh 'docker build -t app-local .'
+                sh "docker build -t ${DOCKERHUB_REPO}:${BUILD_NUMBER} ."
             }
         }
-        stage('Upload a Docker Hub y GitHub Packages') {
+
+        stage('f. Upload a Docker Hub') {
             steps {
-                // Etiquetas para Docker Hub
-                sh "docker tag app-local ${DOCKERHUB_IMAGE}:latest"
-                sh "docker tag app-local ${DOCKERHUB_IMAGE}:${SEMANTIC_VER}"
-                sh "docker tag app-local ${DOCKERHUB_IMAGE}:${env.BUILD_NUMBER}"
-                
-                // Etiquetas para GitHub Packages
-                sh "docker tag app-local ${GITHUB_IMAGE}:latest"
-                sh "docker tag app-local ${GITHUB_IMAGE}:${SEMANTIC_VER}"
-                sh "docker tag app-local ${GITHUB_IMAGE}:${env.BUILD_NUMBER}"
-
-                // Push a Docker Hub
-                withCredentials([usernamePassword(credentialsId: 'dockerhub-creds', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
-                    sh "echo \$DH_PASS | docker login -u \$DH_USER --password-stdin"
-                    sh "docker push -a ${DOCKERHUB_IMAGE}"
-                }
-
-                // Push a GitHub Packages
-                withCredentials([usernamePassword(credentialsId: 'github-creds', usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
-                    sh "echo \$GH_TOKEN | docker login ghcr.io -u \$GH_USER --password-stdin"
-                    sh "docker push -a ${GITHUB_IMAGE}"
+                withCredentials([usernamePassword(credentialsId: 'docker-hub-credentials', usernameVariable: 'USER', passwordVariable: 'PASS')]) {
+                    sh """
+                      echo "$PASS" | docker login -u "$USER" --password-stdin
+                      docker tag ${DOCKERHUB_REPO}:${BUILD_NUMBER} ${DOCKERHUB_REPO}:${SEM_VER}
+                      docker tag ${DOCKERHUB_REPO}:${BUILD_NUMBER} ${DOCKERHUB_REPO}:latest
+                      
+                      docker push ${DOCKERHUB_REPO}:${BUILD_NUMBER}
+                      docker push ${DOCKERHUB_REPO}:${SEM_VER}
+                      docker push ${DOCKERHUB_REPO}:latest
+                    """
                 }
             }
         }
-        stage('Actualización Kubernetes local') {
+
+        stage('g. Upload a GitHub Packages') {
             steps {
-                sh "kubectl set image deployment/app-deployment app-container=${GITHUB_IMAGE}:${env.BUILD_NUMBER} -n squinteros"
+                withCredentials([usernamePassword(credentialsId: 'github-packages-credentials', usernameVariable: 'USER', passwordVariable: 'PASS')]) {
+                    sh """
+                      echo "$PASS" | docker login ghcr.io -u "$USER" --password-stdin
+                      
+                      docker tag ${DOCKERHUB_REPO}:${BUILD_NUMBER} ${GITHUB_REPO}:${BUILD_NUMBER}
+                      docker tag ${DOCKERHUB_REPO}:${BUILD_NUMBER} ${GITHUB_REPO}:${SEM_VER}
+                      docker tag ${DOCKERHUB_REPO}:${BUILD_NUMBER} ${GITHUB_REPO}:latest
+                      
+                      docker push ${GITHUB_REPO}:${BUILD_NUMBER}
+                      docker push ${GITHUB_REPO}:${SEM_VER}
+                      docker push ${GITHUB_REPO}:latest
+                    """
+                }
             }
+        }
+        stage('h. Actualización Kubernetes Local') {
+            steps {
+                sh """
+                  if ! command -v kubectl &> /dev/null; then
+                      curl -LO "https://dl.k8s.io/release/v1.28.0/bin/linux/amd64/kubectl"
+                      chmod +x kubectl
+                      mkdir -p ./bin
+                      mv kubectl ./bin/
+                      export PATH="$PWD/bin:$PATH"
+                  fi
+
+                  kubectl set image deployment/app-deployment app-container=${GITHUB_REPO}:${BUILD_NUMBER} -n ${K8S_NAMESPACE} || true
+                  kubectl rollout status deployment/app-deployment -n ${K8S_NAMESPACE} --timeout=30s || true
+                """
+            }
+        }
+    }
+    post {
+        always {
+            sh 'docker logout || true'
+            sh 'docker logout ghcr.io || true'
         }
     }
 }

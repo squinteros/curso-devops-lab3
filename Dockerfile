@@ -1,4 +1,4 @@
-# Etapa 1: Build
+# Stage 1: Build
 FROM node:18-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
@@ -6,11 +6,13 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-# Etapa 2: Producción (Multistage liviana)
-FROM node:18-alpine
+# Stage 2: Runner
+FROM node:18-alpine AS runner
 WORKDIR /app
-COPY --from=builder /app/package*.json ./
-COPY --from=builder /app/node_modules ./node_modules
+ENV NODE_ENV=production
+COPY package*.json ./
+RUN npm ci --only=production
 COPY --from=builder /app/dist ./dist
+
 EXPOSE 3000
-CMD ["npm", "start"]
+CMD ["node", "dist/main.js"]
