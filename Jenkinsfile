@@ -28,7 +28,7 @@ pipeline {
                     -Dsonar.tests=src \
                     -Dsonar.test.inclusions=**/*.spec.ts \
                     -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info \
-                    -Dsonar.host.url=http://localhost:9000 \
+                    -Dsonar.host.url=http://host.docker.internal:9000 \
                     -Dsonar.login=sqa_f18bb85b0d66a0f37feae63683962f8dafe0bcc4
                 '''
             }
