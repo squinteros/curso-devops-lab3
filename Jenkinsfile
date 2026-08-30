@@ -27,7 +27,7 @@ pipeline {
                 withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
                     sh '''
                       npx sonarqube-scanner@3.0.1 \
-                        -Dsonar.host.url=http://host.docker.internal:8082 \
+                        -Dsonar.host.url=http://172.17.0.1:8082 \
                         -Dsonar.token=${SONAR_TOKEN} \
                         -Dsonar.projectKey=curso-devops-lab3 \
                         -Dsonar.sources=src \
