@@ -26,7 +26,7 @@ pipeline {
                 sh 'npm run test:cov'
                 withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
                     sh '''
-                      npx sonarqube-scanner \
+                      npx sonarqube-scanner@3.0.1 \
                         -Dsonar.host.url=http://host.docker.internal:8082 \
                         -Dsonar.token=${SONAR_TOKEN} \
                         -Dsonar.projectKey=curso-devops-lab3 \
